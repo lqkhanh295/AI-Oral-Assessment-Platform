@@ -20,6 +20,7 @@ FIELDS = {
     "http_status", "method", "path", "elapsed_seconds", "timeout_seconds", "connect_timeout_seconds",
     "total_duration", "load_duration", "prompt_eval_duration", "eval_duration", "prompt_eval_count",
     "eval_count", "audio_bytes", "gopt_enabled", "frames", "operation_id", "reason_code",
+    "platform", "app_version",
 }
 
 
@@ -56,7 +57,7 @@ def append(source, level, event, details, *, throttle_user=None):
         with closing(connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             if throttle_user:
-                count = conn.execute("SELECT COUNT(*) FROM events WHERE source='WEB' AND created_at>? AND json_extract(details, '$.user_id')=?", (now - 60, throttle_user)).fetchone()[0]
+                count = conn.execute("SELECT COUNT(*) FROM events WHERE source IN ('WEB', 'DESKTOP') AND created_at>? AND json_extract(details, '$.user_id')=?", (now - 60, throttle_user)).fetchone()[0]
                 if count >= 20:
                     return False
             conn.execute("INSERT INTO events(created_at,source,level,event,details) VALUES(?,?,?,?,?)",

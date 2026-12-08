@@ -5,7 +5,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check server-preload.cjs && node --check server-config.cjs && node --check server.js && node --check check-stt-bundle.cjs && node --check unload-guard.cjs && node --check exam-lock.cjs && node --check display-manager.cjs && node --check stt-policy.cjs && node --check desktop-policy.cjs",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check server-preload.cjs && node --check server-config.cjs && node --check server.js && node --check check-stt-bundle.cjs && node --check unload-guard.cjs && node --check exam-lock.cjs && node --check display-manager.cjs && node --check stt-policy.cjs && node --check desktop-policy.cjs && node --check desktop-logger.cjs",
     "pack": "electron-builder --dir --publish never",
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
@@ -47,7 +47,8 @@
       "display-manager.cjs",
       "display-gnome.py",
       "stt-policy.cjs",
-      "desktop-policy.cjs"
+      "desktop-policy.cjs",
+      "desktop-logger.cjs"
     ],
     "extraResources": [
       {

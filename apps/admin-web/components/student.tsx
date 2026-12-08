@@ -27,6 +27,7 @@ import {
   clientBackend,
   send,
   errorText,
+  reportDesktopEvent,
   ExamSession,
   StudentExam,
   SpeechPolicy,
@@ -75,6 +76,12 @@ declare global {
       ) => Promise<{ ready: boolean }>;
       sttModels?: () => Promise<DesktopModel[]>;
       transcribe: (audio: ArrayBuffer, policy: SpeechPolicy) => Promise<STT>;
+      log?: (
+        level: string,
+        event: string,
+        details?: Record<string, unknown>,
+      ) => Promise<unknown>;
+      openLogs?: () => Promise<{ path: string }>;
     };
   }
 }
@@ -194,6 +201,33 @@ export default function Student() {
     cameraRequired && !!stream && !!session,
     stream?.id,
   );
+  const lastReportedAway = useRef(0);
+  useEffect(() => {
+    const count = faceCheck.awayCount ?? 0;
+    if (
+      session?.status === "IN_PROGRESS" &&
+      count > lastReportedAway.current
+    ) {
+      lastReportedAway.current = count;
+      reportDesktopEvent("desktop_looking_away", {
+        level: "WARNING",
+        session_id: session.id,
+        code: `AWAY_${count}`,
+      });
+    }
+  }, [faceCheck.awayCount, session?.id, session?.status]);
+  useEffect(() => {
+    if (session?.status !== "IN_PROGRESS") return;
+    const onOffline = () => {
+      reportDesktopEvent("desktop_network_offline", {
+        level: "WARNING",
+        session_id: session.id,
+        code: "NETWORK_OFFLINE",
+      });
+    };
+    window.addEventListener("offline", onOffline);
+    return () => window.removeEventListener("offline", onOffline);
+  }, [session?.id, session?.status]);
   const stopRef = useRef<() => void>(() => {}),
     localDeadline = useRef<number | null>(null),
     recordingRef = useRef(false);
@@ -719,6 +753,12 @@ export default function Student() {
         a.sttSkippedReason = stt.stt_skipped_reason;
         setAnswer({ ...a });
       } catch (e) {
+        reportDesktopEvent("desktop_stt_failed", {
+          session_id: session?.id,
+          code: "STT_FAILED",
+          exception_type: e instanceof Error ? e.name : "Error",
+          message: errorText(e),
+        });
         setError(
           `${errorText(e)} ${window.oralDesktop ? "Bạn có thể thử STT lại hoặc ghi lại câu trả lời." : "Bạn có thể thử STT lại hoặc nhập transcript; bản nhập tay sẽ cần giảng viên xem lại."}`,
         );
@@ -730,6 +770,10 @@ export default function Student() {
       r.onstop = stopped;
     });
     const recordingError = () => {
+      reportDesktopEvent("desktop_media_error", {
+        session_id: session?.id,
+        code: "MEDIA_RECORDER_ERROR",
+      });
       setDeviceError(
         "Có lỗi ghi media. Kiểm tra thiết bị và ghi lại câu trả lời.",
       );
@@ -825,6 +869,12 @@ export default function Student() {
       update({ status: "done", progress: 100 });
       return true;
     } catch (e) {
+      reportDesktopEvent("desktop_upload_failed", {
+        session_id: job.sessionId,
+        code: `UPLOAD_${job.kind}_FAILED`,
+        exception_type: e instanceof Error ? e.name : "Error",
+        message: errorText(e),
+      });
       update({ status: "failed", error: errorText(e) });
       return false;
     }

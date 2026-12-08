@@ -108,3 +108,32 @@ def test_processing_logs_link_request_job_and_sitting_without_answer(env, store,
     assert len(stt) == 2 and all(row["details"].get("job_id") for row in stt)
     assert any(row["details"].get("stage") == "ai.grading" for row in rows)
     assert "My original spoken answer" not in str(rows)
+
+
+def test_desktop_diagnostics_events(env, store):
+    clients, _ = env
+    student = clients["student"]
+    admin = clients["admin"]
+    res = student.post(
+        "/diagnostics/client",
+        json={
+            "source": "DESKTOP",
+            "level": "ERROR",
+            "event": "desktop_stt_failed",
+            "view": "student",
+            "session_id": "sess-123",
+            "code": "STT_EXIT_1",
+            "platform": "win32-x64",
+            "app_version": "0.1.0",
+            "exception_type": "Error",
+        },
+    )
+    assert res.status_code == 204
+    items = ok(admin.get("/admin/diagnostics", params={"source": "DESKTOP", "correlation": "sess-123"}))["items"]
+    assert len(items) == 1
+    assert items[0]["source"] == "DESKTOP"
+    assert items[0]["level"] == "ERROR"
+    assert items[0]["event"] == "desktop_stt_failed"
+    assert items[0]["details"]["code"] == "STT_EXIT_1"
+    assert items[0]["details"]["platform"] == "win32-x64"
+    assert items[0]["details"]["session_id"] == "sess-123"

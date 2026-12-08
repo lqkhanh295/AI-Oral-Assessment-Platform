@@ -55,5 +55,8 @@ contextBridge.exposeInMainWorld(
     sttModels: () => ipcRenderer.invoke("oral:stt-models"),
     transcribe: (audio, policy) =>
       ipcRenderer.invoke("oral:transcribe", audio, policy),
+    log: (level, event, details) =>
+      ipcRenderer.invoke("oral:log", level, event, details),
+    openLogs: () => ipcRenderer.invoke("oral:open-logs"),
   }),
 );

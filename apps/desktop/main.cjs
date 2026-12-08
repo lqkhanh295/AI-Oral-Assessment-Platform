@@ -27,7 +27,10 @@ const { fetchPolicy } = require("./desktop-policy.cjs");
 const { installExamLock } = require("./exam-lock.cjs");
 const { createDisplayManager } = require("./display-manager.cjs");
 const { createModelInstaller } = require("./model-installer.cjs");
+const { createDesktopLogger } = require("./desktop-logger.cjs");
 let modelInstaller;
+let desktopLogger;
+let activeSessionId = null;
 const {
   validHotwords,
   validModel,
@@ -277,6 +280,38 @@ app.whenReady().then(async () => {
       .catch(() => {});
   });
   displayManager = createDisplayManager({ directory: app.getPath("userData") });
+  desktopLogger = createDesktopLogger({
+    directory: app.getPath("userData"),
+    appVersion: app.getVersion(),
+    getSessionFetch: () => win?.webContents?.session?.fetch?.bind(win.webContents.session),
+    getOrigin: () => webURL?.origin,
+    getSessionId: () => activeSessionId,
+  });
+  void desktopLogger.info("desktop_started", {
+    ...desktopLogger.systemSummary(),
+    displays: screen.getAllDisplays().length,
+  });
+  process.on("uncaughtException", (err) => {
+    desktopLogger?.error("desktop_main_error", {
+      exception_type: err?.name || "Error",
+      code: err?.code || "UNCAUGHT_EXCEPTION",
+      message: err?.message,
+    });
+  });
+  process.on("unhandledRejection", (reason) => {
+    const err = reason instanceof Error ? reason : new Error(String(reason));
+    desktopLogger?.error("desktop_main_error", {
+      exception_type: err?.name || "Error",
+      code: err?.code || "UNHANDLED_REJECTION",
+      message: err?.message,
+    });
+  });
+  win.webContents.on("render-process-gone", (_event, details) => {
+    desktopLogger?.error("desktop_renderer_crashed", {
+      code: details?.reason || "RENDERER_GONE",
+      exit_code: details?.exitCode,
+    });
+  });
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = { ...details.requestHeaders };
     if (
@@ -377,9 +412,20 @@ app.whenReady().then(async () => {
     if (generation !== examBeginGeneration)
       throw new Error("Đã hủy khôi phục chế độ thi. Bạn có thể thử lại.");
     await examLock.begin(rules);
+    activeSessionId = sessionId;
+    void desktopLogger?.info(
+      "desktop_session_started",
+      {
+        ...desktopLogger.systemSummary(),
+        session_id: sessionId,
+        code: `DISPLAYS_${screen.getAllDisplays().length}`,
+      },
+      true,
+    );
   });
   ipcMain.handle("oral:exam-end", async (event, options) => {
     trustedStudent(event);
+    activeSessionId = null;
     examBeginGeneration++;
     examLock.end();
     // Failed/cancelled capture must unlock controls without undoing the
@@ -395,7 +441,14 @@ app.whenReady().then(async () => {
     if (examLock.active)
       win.webContents.send("oral:exam-event", "DISPLAY_CHANGED");
     examLock.end();
-    const result = await displayManager.single(keep);
+    const result = await displayManager.single(keep).catch((err) => {
+      desktopLogger?.error("desktop_display_error", {
+        code: "DISPLAY_SINGLE_FAILED",
+        exception_type: err?.name || "Error",
+        message: err?.message,
+      });
+      throw err;
+    });
     // Mutter can return before Electron receives its display-change event.
     const deadline = Date.now() + 3000;
     while (screen.getAllDisplays().length !== 1 && Date.now() < deadline)
@@ -584,6 +637,10 @@ app.whenReady().then(async () => {
           error = "";
         const timer = setTimeout(() => {
           child.kill();
+          desktopLogger?.error("desktop_stt_timeout", {
+            code: "STT_LOCAL_TIMEOUT",
+            model: selected,
+          });
           reject(
             new Error(
               "STT local quá thời gian xử lý. Thử câu trả lời ngắn hơn và đóng ứng dụng đang dùng nhiều CPU.",
@@ -598,8 +655,13 @@ app.whenReady().then(async () => {
           error += data;
           if (error.length > 100000) error = error.slice(-10000);
         });
-        child.on("error", () => {
+        child.on("error", (err) => {
           clearTimeout(timer);
+          desktopLogger?.error("desktop_stt_failed", {
+            code: helper.bundled ? "STT_SPAWN_BUNDLED" : "STT_SPAWN_PYTHON",
+            exception_type: err?.name || "Error",
+            message: err?.message,
+          });
           reject(
             new Error(
               helper.bundled
@@ -611,12 +673,18 @@ app.whenReady().then(async () => {
         child.on("close", (code) => {
           if (sttChild === child) sttChild = null;
           clearTimeout(timer);
-          if (code !== 0)
+          if (code !== 0) {
+            desktopLogger?.error("desktop_stt_failed", {
+              code: `STT_EXIT_${code}`,
+              model: selected,
+              stderr_tail: error.slice(-400),
+            });
             return reject(
               new Error(
                 "STT local thất bại. Kiểm tra mic, giới hạn 10 phút mỗi câu hoặc cài lại bộ OralAI đầy đủ.",
               ),
             );
+          }
           try {
             resolve(JSON.parse(output));
           } catch {
@@ -628,6 +696,18 @@ app.whenReady().then(async () => {
       sttBusy = false;
       if (folder) await rm(folder, { recursive: true, force: true });
     }
+  });
+  ipcMain.handle("oral:log", (event, level, logEvent, details) => {
+    trustedStudent(event);
+    const safeLevel = level === "ERROR" || level === "WARNING" ? level : "INFO";
+    void desktopLogger?.writeLocal(safeLevel, logEvent, details);
+    return { ok: true };
+  });
+  ipcMain.handle("oral:open-logs", async (event) => {
+    trustedStudent(event);
+    if (examLock.active) throw new Error("Không mở thư mục log trong lúc thi.");
+    await shell.openPath(desktopLogger.logsDir);
+    return { path: desktopLogger.logsDir };
   });
   if (configured || !app.isPackaged)
     void win.loadURL(webURL.href).catch(() => {});

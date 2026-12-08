@@ -419,6 +419,74 @@ export function reportWebEvent(
   }).catch(() => {});
 }
 
+export type DesktopEventName =
+  | "desktop_session_started"
+  | "desktop_looking_away"
+  | "desktop_stt_failed"
+  | "desktop_stt_timeout"
+  | "desktop_upload_failed"
+  | "desktop_media_error"
+  | "desktop_display_error"
+  | "desktop_main_error"
+  | "desktop_renderer_crashed"
+  | "desktop_network_offline";
+
+export function reportDesktopEvent(
+  event: DesktopEventName,
+  details: {
+    level?: "INFO" | "WARNING" | "ERROR";
+    session_id?: string;
+    code?: string;
+    exception_type?: string;
+    message?: string;
+  } = {},
+) {
+  if (typeof window === "undefined") return;
+  const level = details.level || "ERROR";
+  const w = window as unknown as {
+    oralDesktop?: {
+      log?: (
+        lvl: string,
+        ev: string,
+        meta?: Record<string, unknown>,
+      ) => Promise<unknown>;
+    };
+  };
+  void w.oralDesktop?.log?.(level, event, details)?.catch?.(() => {});
+  const now = Date.now();
+  if (now - clientLogWindow > 60000) {
+    clientLogWindow = now;
+    clientLogCount = 0;
+  }
+  if (clientLogCount++ >= 10) return;
+  void fetch("/api/diagnostics/client", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", ...backendHeaders() },
+    body: JSON.stringify({
+      source: "DESKTOP",
+      level,
+      event,
+      view: "student",
+      session_id: details.session_id?.slice(0, 64),
+      code: details.code?.slice(0, 80),
+      exception_type: details.exception_type
+        ? [
+            "Error",
+            "TypeError",
+            "RangeError",
+            "ReferenceError",
+            "SyntaxError",
+            "URIError",
+            "EvalError",
+          ].includes(details.exception_type)
+          ? details.exception_type
+          : "UnknownError"
+        : undefined,
+    }),
+  }).catch(() => {});
+}
+
 function canRetry(path: string, init: RequestInit) {
   const method = (init.method || "GET").toUpperCase();
   if (method === "GET") return true;

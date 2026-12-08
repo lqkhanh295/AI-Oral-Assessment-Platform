@@ -29,6 +29,16 @@ const eventLabels: Record<string, string> = {
   submission_finished: "Kết thúc xử lý bài",
   review_started: "Bắt đầu chấm lại",
   review_finished: "Kết thúc chấm lại",
+  desktop_session_started: "Desktop: Bắt đầu lượt thi",
+  desktop_looking_away: "Desktop: Nhìn lệch khung hình",
+  desktop_stt_failed: "Desktop: Lỗi STT local",
+  desktop_stt_timeout: "Desktop: STT quá thời gian",
+  desktop_upload_failed: "Desktop: Lỗi tải bài lên",
+  desktop_media_error: "Desktop: Lỗi thiết bị ghi hình/âm",
+  desktop_display_error: "Desktop: Lỗi kiểm tra màn hình",
+  desktop_main_error: "Desktop: Lỗi tiến trình chính",
+  desktop_renderer_crashed: "Desktop: Sập giao diện",
+  desktop_network_offline: "Desktop: Mất kết nối mạng",
 };
 export default function DiagnosticLogs({
   correlation = "",
@@ -136,7 +146,7 @@ export default function DiagnosticLogs({
             onChange={(e) => setSource(e.target.value)}
           >
             <option value="">Tất cả</option>
-            {["API", "WEB", "AI", "WORKER"].map((x) => (
+            {["API", "WEB", "AI", "WORKER", "DESKTOP"].map((x) => (
               <option key={x}>{x}</option>
             ))}
           </select>
@@ -211,6 +221,7 @@ export default function DiagnosticLogs({
               <span>
                 {eventLabels[row.event] || row.event} ·{" "}
                 {row.details.stage ||
+                  row.details.code ||
                   row.details.path ||
                   row.details.status ||
                   ""}

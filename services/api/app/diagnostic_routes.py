@@ -29,7 +29,7 @@ def route_template(app, path):
 
 
 @router.get("/admin/diagnostics")
-def logs(source: Literal["API", "WEB", "AI", "WORKER"] | None = None,
+def logs(source: Literal["API", "WEB", "AI", "WORKER", "DESKTOP"] | None = None,
          level: Literal["INFO", "WARNING", "ERROR"] | None = None,
          correlation: str | None = Query(None, max_length=200), model: str | None = Query(None, max_length=200),
          before: int | None = Query(None, gt=0), since: float | None = Query(None, ge=0, allow_inf_nan=False),
@@ -42,19 +42,55 @@ def logs(source: Literal["API", "WEB", "AI", "WORKER"] | None = None,
 
 
 class ClientEvent(Input):
+    source: Literal["WEB", "DESKTOP"] = "WEB"
+    level: Literal["INFO", "WARNING", "ERROR"] = "ERROR"
     view: Literal["dashboard", "courses", "exams", "results", "users", "settings", "storage", "logs", "academic", "classes", "departments", "examination", "student", "unknown"] = "unknown"
     exception_type: Literal["Error", "TypeError", "RangeError", "ReferenceError", "SyntaxError", "URIError", "EvalError", "UnknownError"] | None = None
-    event: Literal["request_failed", "client_error", "unhandled_rejection"]
+    event: Literal[
+        "request_failed",
+        "client_error",
+        "unhandled_rejection",
+        "desktop_session_started",
+        "desktop_looking_away",
+        "desktop_stt_failed",
+        "desktop_stt_timeout",
+        "desktop_upload_failed",
+        "desktop_media_error",
+        "desktop_display_error",
+        "desktop_main_error",
+        "desktop_renderer_crashed",
+        "desktop_network_offline",
+    ]
     path: str = Field(default="/", max_length=1000)
     method: Literal["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"] = "GET"
     http_status: int | None = Field(None, ge=0, le=599)
     request_id: str | None = Field(None, max_length=36, pattern=r"^[a-fA-F0-9-]{36}$")
+    session_id: str | None = Field(None, max_length=64)
+    code: str | None = Field(None, max_length=80)
+    platform: str | None = Field(None, max_length=40)
+    app_version: str | None = Field(None, max_length=40)
 
 
 @router.post("/diagnostics/client", status_code=204)
 def client_event(body: ClientEvent, request: Request, user=Depends(current_user)):
-    diagnostic_store.append("WEB", "ERROR", body.event, {
-        "path": route_template(request.app, body.path), "method": body.method,
-        "view": body.view, "exception_type": body.exception_type, "http_status": body.http_status, "request_id": body.request_id, "user_id": user.id,
-    }, throttle_user=user.id)
+    details = {
+        "path": route_template(request.app, body.path),
+        "method": body.method,
+        "view": body.view,
+        "exception_type": body.exception_type,
+        "http_status": body.http_status,
+        "request_id": body.request_id,
+        "user_id": user.id,
+        "session_id": body.session_id,
+        "code": body.code,
+        "platform": body.platform,
+        "app_version": body.app_version,
+    }
+    diagnostic_store.append(
+        body.source,
+        body.level,
+        body.event,
+        {k: v for k, v in details.items() if v is not None},
+        throttle_user=user.id,
+    )
     return Response(status_code=204)

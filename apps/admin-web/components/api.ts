@@ -174,6 +174,37 @@ export type Chunk = {
   document_id: string;
   heading?: string | null;
 };
+export type TerminologyTerm = {
+  term: string;
+  start: number;
+  end: number;
+  canonical_form: string;
+  category:
+    | "Testing Techniques"
+    | "Test Levels/Phases"
+    | "Test Artifacts/Work Products"
+    | "Defect & Execution Management"
+    | "Quality Types/Metrics"
+    | "Topic Key Concepts"
+    | "Academic & Business Vocabulary"
+    | "Discourse & Coherence Markers"
+    | "Collocations & Idioms";
+  reasoning: string;
+  confidence: number;
+  needs_review: boolean;
+};
+
+export type TerminologyAssessment = {
+  status: string;
+  domain?: "software_testing" | "english_speaking";
+  threshold: number;
+  terms: TerminologyTerm[];
+  counts_by_category: Record<string, number>;
+  review_required: boolean;
+  latency_ms?: number;
+  engine?: string;
+};
+
 export type Assessment = {
   score: number | null;
   confidence: number | null;
@@ -186,6 +217,7 @@ export type Assessment = {
   model: string;
   criteria?: { name: string; score: number; comment: string }[];
   retrieved_chunks?: Chunk[];
+  terminology?: TerminologyAssessment;
   pronunciation?: {
     status: "COMPLETED" | "FAILED";
     applied_criteria?: string[];

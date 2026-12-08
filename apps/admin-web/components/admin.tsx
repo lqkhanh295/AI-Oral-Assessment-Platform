@@ -43,6 +43,7 @@ import PlatformSettings from "./platform-settings";
 import CourseStudents from "./course-students";
 import { QuestionContent } from "./question-content";
 import DiagnosticLogs from "./diagnostic-logs";
+import { TerminologyTranscript } from "./terminology-transcript";
 import ExamDraftReview from "./exam-draft-review";
 import CourseHotwords from "./course-hotwords";
 import { TranscriptionReview } from "./transcription-review";
@@ -2122,9 +2123,10 @@ function ReviewWorkspace({
               <div className="review-grid">
                 <div>
                   <span className="eyebrow">TRANSCRIPT SINH VIÊN ĐÃ NỘP</span>
-                  <p className="transcript">
-                    {a.transcript || "Chưa có câu trả lời"}
-                  </p>
+                  <TerminologyTranscript
+                    transcript={a.transcript}
+                    terminology={a.assessment?.terminology}
+                  />
                   <small className="muted">
                     Độ tin cậy STT:{" "}
                     {a.processing?.confidence_source === "unavailable"

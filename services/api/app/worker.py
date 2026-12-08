@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import select, text
 
-from . import ai, diagnostics, media_retention, processing, pronunciation, runtime_settings, speech, storage
+from . import ai, diagnostics, media_retention, processing, pronunciation, runtime_settings, speech, storage, terminology
 from .db import SessionLocal
 from .documents import process_document
 from .grading import GradingError, check_config, failure, review_question, score_summary
@@ -141,7 +141,17 @@ def _grade_answer(db, exam, session, attempt, transcript, confidence, local_revi
                    **rubric_identity(snapshot, getattr(attempt, "question", None))}
     if local_review:
         assessment |= {"grading_provider": "local", "retrieval": "frozen-lexical-v1", "review_required": True}
-    return pronunciation.assess(db, exam, attempt, transcript, assessment)
+    assessment = pronunciation.assess(db, exam, attempt, transcript, assessment)
+    term_result = terminology.analyze(
+        transcript or "",
+        getattr(attempt, "question", None),
+        exam_snapshot=snapshot,
+    )
+    if term_result.get("terms"):
+        assessment["terminology"] = term_result
+        if term_result.get("review_required"):
+            assessment["review_required"] = True
+    return assessment
 
 
 def process_review(db, job):

@@ -7,10 +7,15 @@ from .config import settings
 
 cfg = settings()
 Path(cfg.data_dir).mkdir(parents=True, exist_ok=True)
+engine_kwargs = (
+    {"connect_args": {"check_same_thread": False}}
+    if cfg.database_url.startswith("sqlite")
+    else {"pool_size": 30, "max_overflow": 70, "pool_timeout": 60}
+)
 engine = create_engine(
     cfg.database_url,
     pool_pre_ping=True,
-    connect_args={"check_same_thread": False} if cfg.database_url.startswith("sqlite") else {},
+    **engine_kwargs,
 )
 if engine.dialect.name == "sqlite":
 

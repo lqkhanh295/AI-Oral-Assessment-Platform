@@ -9,6 +9,7 @@ import {
   type Sitting,
 } from "./api";
 import { Action, Badge, Empty } from "./shared";
+import { ResultsAnalytics } from "./results-analytics";
 
 export type ResultFilters = {
   course: string;
@@ -227,6 +228,15 @@ export default function ResultsBrowser({
               {rows.filter((r) => r.status === "COMPLETED").length} có điểm
               chính thức
             </p>
+            <ResultsAnalytics
+              courseId={filters.course}
+              courseName={
+                courses.find((c) => c.id === filters.course)?.name ||
+                filters.course
+              }
+              examId={filters.exam}
+              rows={selected}
+            />
             <p className="muted">
               Bỏ trống ngày để xem mọi ngày. Khi chọn ngày, sinh viên chưa có
               lượt thi được đối chiếu theo lịch giao bài; nếu chưa có lịch, danh

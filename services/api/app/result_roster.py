@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .db import get_db
-from .models import Assignment, Attempt, CourseEnrollment, Exam, ExamSession, ProcessingJob, User
+from .models import Assignment, Attempt, CourseEnrollment, Exam, ExamSession, LearningOutcome, ProcessingJob, User
 from .permissions import role_filter
 from .processing import summarize
 from .retakes import history_row
@@ -83,3 +83,97 @@ def roster(course_id: str, exam_id: str | None = None, exam_date: date | None = 
                        processing=summarize(jobs[sitting.id]))
         result["rows"].append(row)
     return result
+
+
+@router.get("/courses/{course_id}/analytics")
+def course_analytics(course_id: str, exam_id: str | None = None, db: Session = Depends(get_db), user=Depends(staff)):
+    course = course_access(db, course_id, user)
+    exams = db.scalars(select(Exam).where(Exam.course_id == course.id, visible_exams(user))).all()
+    selected = [e for e in exams if not exam_id or e.id == exam_id]
+    if exam_id and not selected:
+        fail(404, "NOT_FOUND", "Đề thi không thuộc môn đã chọn")
+    exam_ids = [e.id for e in selected]
+    sessions = db.scalars(select(ExamSession).where(
+        ExamSession.exam_id.in_(exam_ids), ExamSession.deleted_at.is_(None),
+    )).all() if exam_ids else []
+    session_ids = [s.id for s in sessions]
+    attempts = db.scalars(select(Attempt).where(Attempt.session_id.in_(session_ids))).all() if session_ids else []
+
+    buckets = [
+        {"label": "0–2", "min": 0.0, "max": 2.0, "count": 0},
+        {"label": "2–4", "min": 2.0, "max": 4.0, "count": 0},
+        {"label": "4–6", "min": 4.0, "max": 6.0, "count": 0},
+        {"label": "6–8", "min": 6.0, "max": 8.0, "count": 0},
+        {"label": "8–10", "min": 8.0, "max": 10.01, "count": 0},
+    ]
+    scores = []
+    review_required_count = 0
+    for s in sessions:
+        if s.status == "REVIEW_REQUIRED":
+            review_required_count += 1
+        sc = s.final_score if s.status == "COMPLETED" else s.ai_score
+        if isinstance(sc, (int, float)):
+            scores.append(float(sc))
+            for b in buckets:
+                if b["min"] <= sc < b["max"]:
+                    b["count"] += 1
+                    break
+
+    outcomes = {
+        lo.id: f"{lo.code}: {lo.description}"
+        for lo in db.scalars(select(LearningOutcome).where(LearningOutcome.course_id == course.id)).all()
+    }
+    lo_scores: dict[str, list[float]] = defaultdict(list)
+    term_stats: dict[str, dict] = {}
+    cat_counts: dict[str, int] = defaultdict(int)
+
+    for a in attempts:
+        assess = a.assessment or {}
+        q = a.question or {}
+        sc = assess.get("score")
+        if isinstance(sc, (int, float)):
+            lo_ids = q.get("learning_outcome_ids") or ([q["learning_outcome_id"]] if q.get("learning_outcome_id") else [])
+            for lid in lo_ids:
+                lo_scores[lid].append(float(sc))
+        term_block = assess.get("terminology") or {}
+        for t in term_block.get("terms") or []:
+            canonical = str(t.get("canonical_form") or t.get("term") or "").strip()
+            if not canonical:
+                continue
+            cat = str(t.get("category") or "Other")
+            cat_counts[cat] += 1
+            entry = term_stats.setdefault(canonical, {"term": canonical, "category": cat, "count": 0, "needs_review_count": 0})
+            entry["count"] += 1
+            if t.get("needs_review"):
+                entry["needs_review_count"] += 1
+
+    lo_attainment = [
+        {
+            "lo_id": lid,
+            "label": outcomes.get(lid, lid),
+            "avg_score": round(sum(vals) / len(vals), 2),
+            "count": len(vals),
+        }
+        for lid, vals in lo_scores.items()
+    ]
+    lo_attainment.sort(key=lambda x: x["label"])
+
+    top_terminology = sorted(
+        term_stats.values(),
+        key=lambda x: (x["needs_review_count"], x["count"]),
+        reverse=True,
+    )[:12]
+
+    return {
+        "summary": {
+            "total_sessions": len(sessions),
+            "graded_count": len(scores),
+            "avg_score": round(sum(scores) / len(scores), 2) if scores else None,
+            "pass_rate": round(100 * sum(1 for sc in scores if sc >= 5.0) / len(scores), 1) if scores else None,
+            "review_required_count": review_required_count,
+        },
+        "score_buckets": [{"label": b["label"], "count": b["count"]} for b in buckets],
+        "lo_attainment": lo_attainment,
+        "terminology_categories": [{"category": k, "count": v} for k, v in sorted(cat_counts.items(), key=lambda i: i[1], reverse=True)],
+        "top_terminology": top_terminology,
+    }
